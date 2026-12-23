@@ -1,0 +1,68 @@
+---
+// 첫 화면의 독서 기록: 위에서 내려다본 책 한 권.
+// 표지는 미리 만든 그림 public/books/<글 주소>.webp (코팅 표지의 기스·벗겨짐까지 그림에 들어 있음).
+// 그림이 아직 없으면 흰 표지에 지은이·제목만 작게 (임시).
+// 책에 붙인 인덱스는 배 쪽(오른쪽)으로 아주 조금만 나옴. 모두 같은 색, 사진 인덱스 그대로.
+import fs from 'node:fs';
+import path from 'node:path';
+import { formatDate, noteUrl, url, type Note } from '../lib/notes';
+import { READING_FLAG, bookPx, hashOf, parsePassages } from '../lib/reading.mjs';
+
+interface Props {
+  note: Note;
+}
+const { note } = Astro.props;
+const { date, lang } = note.data;
+const book = note.data.book!;
+const passages = parsePassages(note.body);
+const { w: W, h: H } = bookPx(book.size);
+const coverFile = `books/${note.id}.webp`;
+const hasCover = fs.existsSync(path.join(process.cwd(), 'public', coverFile));
+
+// 인덱스: 쪽수 순서대로 위에서 아래로, 손으로 붙인 듯 간격·내민 정도·기울기가 조금씩 다름
+const TOP = 70;
+const BOTTOM = 80;
+const step = passages.length ? (H - TOP - BOTTOM) / passages.length : 0;
+const flags = passages.map((p, i) => {
+  const h = hashOf(note.id + p.id);
+  return {
+    ...p,
+    y: Math.round(TOP + step * (i + 0.5) + ((h % 21) - 10) * Math.min(1, step / 60)),
+    stick: 5 + ((h >> 5) % 4), // 책 밖으로 나온 길이 px (책 실제 크기 기준)
+    tilt: (((h >> 3) % 7) - 3) * 0.15,
+  };
+});
+---
+<article
+  class="book"
+  id={`cover-${note.id}`}
+  lang={lang}
+  data-date={date.toISOString()}
+  style={`--book-w:${W}px;--book-h:${H}px`}
+>
+  <div class="book__body">
+    <div class="book__lift">
+      {flags.length > 0 && (
+        <ul class="book__flags" aria-label={`인덱스 ${flags.length}개`}>
+          {flags.map((f) => (
+            <li style={`top:${f.y}px;--stick:${f.stick}px;--tilt:${f.tilt}deg`} title={`p. ${f.page}`}>
+              <span class={`flag flag--${READING_FLAG}`}><span class="sr-only">p. {f.page}</span></span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <a class="book__cover" href={noteUrl(note)}>
+        {hasCover ? (
+          <img src={url(`/${coverFile}`)} alt="" width={W} height={H} loading="lazy" decoding="async" />
+        ) : (
+          <span class="book__plain">
+            {book.author && <span class="book__plain-author">{book.author}</span>}
+            <span class="book__plain-title">{book.title}</span>
+            {book.subtitle && <span class="book__plain-sub">{book.subtitle}</span>}
+          </span>
+        )}
+        <span class="sr-only">{book.author ? `${book.author}, ` : ''}{book.title} — {formatDate(date)}</span>
+      </a>
+    </div>
+  </div>
+</article>

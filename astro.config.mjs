@@ -5,6 +5,7 @@ import rehypeKatex from 'rehype-katex';
 import { unified } from '@astrojs/markdown-remark';
 import rehypeFootnotePrefix from './src/lib/rehype-footnote-prefix.mjs';
 import remarkHighlight from './src/lib/remark-highlight.mjs';
+import rehypePassages from './src/lib/rehype-passages.mjs';
 
 // ─────────────────────────────────────────────────────────────
 // 배포 주소 설정 (GitHub에 올리기 전에 한 번만 고치면 됩니다)
@@ -23,7 +24,7 @@ export default defineConfig({
     // 수식($...$, $$...$$)과 각주를 쓰기 위한 설정
     processor: unified({
       remarkPlugins: [remarkMath, remarkHighlight],
-      rehypePlugins: [rehypeKatex, rehypeFootnotePrefix],
+      rehypePlugins: [rehypeKatex, rehypeFootnotePrefix, rehypePassages],
       remarkRehype: { footnoteLabel: '각주', footnoteBackLabel: '본문으로 돌아가기' },
     }),
     shikiConfig: { theme: 'github-light' },

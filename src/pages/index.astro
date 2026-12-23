@@ -2,6 +2,7 @@
 // 첫 화면(임시): 보고서마다 첫 장만. 뒷장이 있으면 겹친 종이로 표시.
 import Base from '../layouts/Base.astro';
 import Report from '../components/Report.astro';
+import Book from '../components/Book.astro';
 import { SITE } from '../site.config';
 import { getListedNotes, url } from '../lib/notes';
 
@@ -11,6 +12,10 @@ const notes = await getListedNotes();
   <h1 class="sr-only">{SITE.homeTitle}</h1>
   <div class="reports">
     {notes.length === 0 && <p>아직 책상 위에 놓인 글이 없어요.</p>}
-    {notes.map((note) => <Report note={note} mode="cover" />)}
+    {notes.map((note) => (note.data.book ? <Book note={note} /> : <Report note={note} mode="cover" />))}
   </div>
+  <script>
+    // 책상 빈 곳을 누르면 햇빛이 듦 (첫 화면에만). 어느 빛인지는 light.ts 가 고름
+    import '../scripts/light.ts';
+  </script>
 </Base>

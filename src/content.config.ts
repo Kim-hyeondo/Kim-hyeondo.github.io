@@ -25,6 +25,22 @@ const notes = defineCollection({
       link: z.string().url().optional(),
       // 대표 사진. 사진 글이라면 꼭 넣어주세요.
       cover: image().optional(),
+      // 독서 기록(type: reading)의 책. 있으면 첫 화면에 A4 보고서 대신 책이 놓이고, 글 안쪽도 책 판형의 낱장이 됨.
+      // 표지는 미리 만든 그림 public/books/<글 주소>.webp (없으면 임시로 흰 표지에 제목만)
+      // pages: 전체 쪽수 (글 페이지 위쪽 옆면 띠에서 인덱스 위치)
+      // size: 책 크기 mm [가로, 세로]. 안 쓰면 135×215
+      // chapters: [{ title, page }] 목차 (안 써도 됨)
+      book: z
+        .object({
+          title: z.string(),
+          subtitle: z.string().optional(),
+          author: z.string().optional(),
+          pages: z.number().int().positive(),
+          size: z.tuple([z.number(), z.number()]).optional(),
+          // 목차: 장 제목과 시작 쪽. 왼쪽 옆면 막대에 장 자리와 그 장의 인덱스 수가 나옴
+          chapters: z.array(z.object({ title: z.string(), page: z.number().int().positive() })).default([]),
+        })
+        .optional(),
       // 글에 붙일 인덱스(분류). 여러 개 붙일 수 있어요. 예: [과학철학, 광학]
       tags: z.array(z.string()).default([]),
       lang: z.enum(['ko', 'en']).default('ko'),

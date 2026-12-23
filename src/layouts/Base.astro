@@ -71,7 +71,7 @@ const fontFaces = `
       </main>
       <script is:inline>
         // 사이트를 다시 올리지 않아도 오늘 날짜 기준으로 종이가 바래도록
-        document.querySelectorAll('.report[data-date]').forEach(function (el) {
+        document.querySelectorAll('.report[data-date], .book[data-date]').forEach(function (el) {
           var y = (Date.now() - new Date(el.dataset.date).getTime()) / (4 * 365.25 * 864e5);
           el.style.setProperty('--age', Math.min(1, Math.max(0, y)).toFixed(3));
         });
@@ -79,6 +79,7 @@ const fontFaces = `
       <script>
         import '../scripts/paginate.ts';
         import '../scripts/desk-open.ts';
+        import '../scripts/book-rail.ts';
       </script>
     </div>
   </body>

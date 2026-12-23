@@ -3,7 +3,8 @@ import { getCollection, type CollectionEntry } from 'astro:content';
 export type Note = CollectionEntry<'notes'>;
 
 export async function getNotes(): Promise<Note[]> {
-  const all = await getCollection('notes', ({ data }) => !data.draft);
+  // 초안은 사이트에 안 나옴. 내 컴퓨터에서 디자인을 고칠 때(npm run dev)만 보임
+  const all = await getCollection('notes', ({ data }) => import.meta.env.DEV || !data.draft);
   // 글의 날짜(원고의 "날짜:" 줄, 미리보기에서 바꾼 날짜, 없으면 처음 올린 날) 기준으로 최신 글이 위.
   // 오래된 글이 위로 오게 하려면 NEWEST_FIRST 를 false 로.
   const NEWEST_FIRST = true;

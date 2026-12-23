@@ -6,6 +6,7 @@ import { render } from 'astro:content';
 import { Image } from 'astro:assets';
 import { flagColor } from '../site.config';
 import { formatDate, noteUrl, url, type Note } from '../lib/notes';
+import { READING_FLAG, bookPx, parsePassages } from '../lib/reading.mjs';
 
 interface Props {
   note: Note;
@@ -28,6 +29,22 @@ const Title = mode === 'full' ? 'h1' : 'h2';
 let h = 0;
 for (const ch of note.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
 const staple = h % 5;
+// 독서 기록: 안쪽은 책 판형의 낱장 (보고서와 같은 폭, 호치키스·접힌 모서리 없음, 위에 책 제목, 아래 쪽 번호).
+// 본문 왼쪽에 책의 배(옆면)처럼 가는 세로 막대: 위 = 1쪽, 아래 = 마지막 쪽. 인덱스가 실제 쪽 자리에 꽂혀 있고,
+// 막대 왼쪽에 목차(장 제목 · 그 장의 인덱스 수). 스크롤해도 따라오며 지금 구절의 인덱스가 길어짐 (src/scripts/book-rail.ts).
+const book = note.data.book;
+// 책 안쪽 낱장: 보고서와 같은 폭(794px)에 책의 가로세로 비율
+const bookSize = book ? (({ w, h }) => ({ w: 794, h: Math.round((794 * h) / w) }))(bookPx(book.size)) : null;
+const passages = mode === 'full' && book ? parsePassages(note.body) : [];
+const yOf = (page: number) => (book && book.pages > 1 ? Math.min(1, Math.max(0, (page - 1) / (book.pages - 1))) : 0);
+const railFlags = passages.map((p) => ({ ...p, y: yOf(p.page) }));
+// 목차: 장마다 시작 쪽 자리에 금을 긋고 제목과 그 장의 인덱스 수를 씀
+const chapters = mode === 'full' && book ? [...book.chapters].sort((a, b) => a.page - b.page) : [];
+const railChapters = chapters.map((c, i) => {
+  const end = chapters[i + 1]?.page ?? Infinity;
+  return { ...c, y: yOf(c.page), count: passages.filter((p) => p.page >= c.page && p.page < end).length };
+});
+const running = book ? JSON.stringify(book.title) : '';
 const age = Math.min(1, Math.max(0, (Date.now() - date.getTime()) / (AGE_YEARS * 365.25 * 864e5)));
 ---
 <article
@@ -37,7 +54,10 @@ const age = Math.min(1, Math.max(0, (Date.now() - date.getTime()) / (AGE_YEARS *
   data-mode={mode}
   data-date={date.toISOString()}
   data-staple={staple}
-  style={`--age:${age.toFixed(3)}`}
+  data-format={book ? 'book' : undefined}
+  data-sheet-w={bookSize?.w}
+  data-sheet-h={bookSize?.h}
+  style={`--age:${age.toFixed(3)}${book ? `;--running:${running}` : ''}`}
 >
   {tags.length > 0 && (
     <ul class="flags" aria-label="인덱스">
@@ -62,4 +82,24 @@ const age = Math.min(1, Math.max(0, (Date.now() - date.getTime()) / (AGE_YEARS *
     <Content />
   </div>
   <div class="report__pages"></div>
+  {railFlags.length > 0 && (
+    <nav class="book-rail" aria-label="책 속 인덱스 위치">
+      <div class="book-rail__track">
+        <span class="book-rail__end">1</span>
+        {railChapters.map((c) => (
+          <span class="book-rail__chapter" style={`--y:${c.y.toFixed(4)}`} data-page={c.page}>
+            <span class="book-rail__chapter-title">{c.title}</span>
+            {c.count > 0 && <span class="book-rail__chapter-count"> · {c.count}</span>}
+          </span>
+        ))}
+        {railFlags.map((f) => (
+          <a class={`flag--${READING_FLAG}`} href={`#${f.id}`} style={`--y:${f.y.toFixed(4)}`} data-page={f.page} title={f.note ? `p. ${f.page} · ${f.note}` : `p. ${f.page}`}>
+            <span class="sr-only">p. {f.page}</span>
+          </a>
+        ))}
+        <span class="book-rail__end book-rail__end--last">{book!.pages}쪽</span>
+        <span class="book-rail__now" aria-hidden="true"></span>
+      </div>
+    </nav>
+  )}
 </article>

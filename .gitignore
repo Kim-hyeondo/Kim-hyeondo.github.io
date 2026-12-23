@@ -14,3 +14,12 @@ dist/
 
 # 사이트 만들기 기록 (문제 확인용)
 사이트 만들기 기록.txt
+
+# 독서 기록 견본 (디자인 확인용. 사이트에 올라가지 않음)
+src/content/notes/sample-book*/
+
+# 걷어낸 표지 글꼴 (지워도 됨, 올라가지 않게)
+public/fonts/serif/
+
+# 견본 책 표지 그림 (올라가지 않게)
+public/books/sample-book*.webp

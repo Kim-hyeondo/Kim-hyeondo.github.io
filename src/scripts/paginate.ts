@@ -111,7 +111,7 @@ function splitNode(el: Element, limit: number): Remainder {
   return 'all';
 }
 
-function makeSheet(index: number, mode: string) {
+function makeSheet(index: number, mode: string, format = '') {
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
   const body = document.createElement('div');
@@ -120,7 +120,7 @@ function makeSheet(index: number, mode: string) {
   if (mode === 'full') {
     const folio = document.createElement('div');
     folio.className = 'sheet__folio';
-    folio.textContent = `- ${index + 1} -`;
+    folio.textContent = format === 'book' ? String(index + 1) : `- ${index + 1} -`; // 책 판형: 그냥 쪽 번호
     sheet.append(folio);
   }
   return { sheet, body };
@@ -137,11 +137,15 @@ function paginate(report: HTMLElement, template: HTMLElement) {
 
   const narrow = isNarrow();
   const shrink = narrow && MOBILE_MODE === 'shrink';
-  const avail = shrink ? A4_WIDTH : Math.min(A4_WIDTH, document.documentElement.clientWidth - 32);
+  // 독서 기록은 A4 대신 책 판형 (Report.astro 의 data-sheet-w / data-sheet-h)
+  const format = report.dataset.format || '';
+  const fullW = Number(report.dataset.sheetW) || A4_WIDTH;
+  const ratio = Number(report.dataset.sheetH) / fullW || A4_RATIO;
+  const avail = shrink ? fullW : Math.min(fullW, document.documentElement.clientWidth - 32);
   report.style.setProperty('--sheet-w', `${avail}px`);
-  report.style.setProperty('--sheet-h', `${Math.round(avail * A4_RATIO)}px`);
+  report.style.setProperty('--sheet-h', `${Math.round(avail * ratio)}px`);
   report.classList.remove('is-shrunk'); // 축소는 나눈 뒤에 적용 (측정이 틀어지지 않게)
-  report.style.setProperty('--shrink', shrink ? String((document.documentElement.clientWidth - 32) / A4_WIDTH) : '1');
+  report.style.setProperty('--shrink', shrink ? String((document.documentElement.clientWidth - 32) / fullW) : '1');
 
   if (narrow && MOBILE_MODE === 'scroll') {
     // 긴 종이 한 장: 나누지 않고 원본을 그대로 한 장에
@@ -172,14 +176,14 @@ function paginate(report: HTMLElement, template: HTMLElement) {
   date?.remove();
   const blocks = Array.from(src.children);
 
-  let { sheet, body } = makeSheet(0, mode);
+  let { sheet, body } = makeSheet(0, mode, format);
   const sheets = [sheet];
   pagesEl.append(sheet);
 
   const limitOf = (b: HTMLElement) => b.getBoundingClientRect().top + b.clientHeight;
 
   const newSheet = () => {
-    ({ sheet, body } = makeSheet(sheets.length, mode));
+    ({ sheet, body } = makeSheet(sheets.length, mode, format));
     sheets.push(sheet);
     pagesEl.append(sheet);
   };

@@ -7,6 +7,16 @@
 //   주소: grgic-pyrrhonism 글 주소. 안 쓰면 파일 이름을 로마자로 바꿔서 씀
 //   초안                  이 줄이 있으면 사이트에 올리지 않음
 //
+// 독서 기록이면 (책: 줄이 있으면 첫 화면에 책으로 놓임):
+//   책: Beyond Objectivism and Relativism        표지에 쓸 책 제목 (원어)
+//   책 부제: Science, Hermeneutics, and Praxis
+//   지은이: Richard J. Bernstein
+//   쪽수: 284                                     전체 쪽수 (왼쪽 옆면 막대의 인덱스 위치)
+//   목차: Part One 1 / Part Two 93 / Part Three 171   장 제목 뒤에 시작 쪽. / 로 나누거나 목차: 줄을 여러 번
+//   책 크기: 135×215                              mm, 안 쓰면 135×215
+//   본문에서 인덱스 하나 = "p. 37" 한 줄 (스타일 상관없음. 뒤에 "· 짧은 말" 붙여도 됨). 비워 둔 "책 부제:" 같은 줄은 무시
+//   새 독서 기록은 양식\새 독서 기록.dotx 를 더블클릭해서 시작
+//
 // Word에서 쓴 것 → 사이트에서
 //   첫 가운데 정렬 문단들     → 제목, 부제 (첫 줄이 제목)
 //   (가운데 정렬이 아니면 첫 문단이 제목)
@@ -545,7 +555,8 @@ export async function convertDocx(buffer, { fileName = '원고.docx', marks = []
   }
 
   // ── 2단계: 맨 위 머리 줄 (날짜, 인덱스, 주소, 초안) ──
-  const meta = { date: null, tags: [], slug: null, draft: false, lang: null };
+  const meta = { date: null, tags: [], slug: null, draft: false, lang: null, book: null };
+  const bookOf = () => (meta.book ??= { title: null, subtitle: null, author: null, pages: null, chapters: [], size: null });
   while (blocks.length) {
     const b = blocks[0];
     if (b.type !== 'p') break;
@@ -553,9 +564,14 @@ export async function convertDocx(buffer, { fileName = '원고.docx', marks = []
       blocks.shift();
       continue;
     }
-    const m = b.text.match(/^(날짜|인덱스|주소|언어)\s*[:：]\s*(.*)$/);
+    const m = b.text.match(/^(날짜|인덱스|주소|언어|책\s*부제|책\s*크기|책|지은이|쪽수|목차)\s*[:：]\s*(.*)$/);
     if (m) {
       const v = m[2].trim();
+      if (!v) {
+        // 양식에서 비워 둔 줄 (예: "책 부제:") 은 없는 것으로
+        blocks.shift();
+        continue;
+      }
       if (m[1] === '날짜') {
         const d = v.replace(/[./년월]\s*/g, '-').replace(/일$/, '').replace(/\s+/g, '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
         if (d) meta.date = `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}`;
@@ -563,6 +579,24 @@ export async function convertDocx(buffer, { fileName = '원고.docx', marks = []
       } else if (m[1] === '인덱스') meta.tags = v.split(/[,，、]/).map((t) => t.trim()).filter(Boolean);
       else if (m[1] === '주소') meta.slug = slugify(v);
       else if (m[1] === '언어') meta.lang = /영|en/i.test(v) ? 'en' : 'ko';
+      else if (m[1] === '책') bookOf().title = v;
+      else if (/^책\s*부제$/.test(m[1])) bookOf().subtitle = v;
+      else if (m[1] === '지은이') bookOf().author = v;
+      else if (m[1] === '쪽수') {
+        const n = v.match(/\d+/);
+        if (n) bookOf().pages = Number(n[0]);
+        else warnings.push(`쪽수를 읽지 못했어요: "${v}" (284 처럼 숫자로 써주세요)`);
+      } else if (/^책\s*크기$/.test(m[1])) {
+        const z = v.match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
+        if (z) bookOf().size = [Number(z[1]), Number(z[2])];
+        else warnings.push(`책 크기를 읽지 못했어요: "${v}" (135×215 처럼 써주세요)`);
+      } else if (m[1] === '목차') {
+        for (const part of v.split(/\s+\/\s+|\s*[;；|]\s*/).map((x) => x.trim()).filter(Boolean)) {
+          const c = part.match(/^(.*?)[\s,·:.…]*(?:p\.?\s*)?(\d+)\s*(?:쪽)?$/i);
+          if (c && c[1].trim()) bookOf().chapters.push({ title: c[1].trim(), page: Number(c[2]) });
+          else warnings.push(`목차 한 칸을 읽지 못했어요: "${part}" (장 제목 뒤에 시작 쪽, 예: Part One 1)`);
+        }
+      }
       blocks.shift();
       continue;
     }
@@ -658,6 +692,19 @@ export async function convertDocx(buffer, { fileName = '원고.docx', marks = []
     const p = b.props;
     let md = renderSegments(b.segs).trim();
 
+    // 독서 기록: "p. 37" 한 줄은 제목 스타일이 아니어도 인덱스 소제목으로. 양식에 남은 빈 "p." 는 버림
+    if (meta.book) {
+      if (/^p\.?\s*$/i.test(b.text.trim())) {
+        flush();
+        continue;
+      }
+      if (p.heading === null && b.text.length <= 80 && /^p\.?\s*\d+\s*(?:[·•|:\-–—].*)?$/i.test(b.text.trim())) {
+        flush();
+        out.push(`### ${md.replace(/<\/?strong>/g, '')}`);
+        continue;
+      }
+    }
+
     // 제목들
     if (p.heading !== null && p.heading >= 1) {
       flush();
@@ -747,6 +794,20 @@ export async function convertDocx(buffer, { fileName = '원고.docx', marks = []
   if (memoHtml.length) out.push(`<aside class="memos" aria-label="여백 메모">\n${memoHtml.join('\n')}\n</aside>`);
 
   const bodyMd = out.join('\n\n') + (noteMd.length ? '\n\n' + noteMd.join('\n') : '') + '\n';
+  // 독서 기록: 책 제목이 없으면 책으로 다루지 않음. 쪽수가 없으면 본문 인덱스·목차에서 가장 큰 쪽으로
+  if (meta.book) {
+    const b = meta.book;
+    if (!b.title) {
+      warnings.push('책 정보 줄은 있는데 "책:" 줄이 없어서 보통 글로 올려요.');
+      meta.book = null;
+    } else if (!b.pages) {
+      const seen = [...bodyMd.matchAll(/^#{2,4}\s+p\.?\s*(\d+)/gim)].map((x) => Number(x[1])).concat(b.chapters.map((c) => c.page));
+      b.pages = Math.max(1, ...seen);
+      warnings.push(`"쪽수:" 줄이 없어서 전체 쪽수를 ${b.pages}쪽으로 잡았어요. 책 옆면 막대의 인덱스 위치가 정확하려면 쪽수를 써주세요.`);
+    }
+    if (meta.book && ![...bodyMd.matchAll(/^#{2,4}\s+p\.?\s*\d+/gim)].length)
+      warnings.push('인덱스 소제목("p. 37" 을 제목 스타일로)이 하나도 없어요.');
+  }
   return { title, subtitle, titleHtml, subtitleHtml, meta, body: bodyMd, images, warnings, marks: markResult };
 }
 
@@ -760,6 +821,15 @@ export function toNoteFile({ title, subtitle, titleHtml, subtitleHtml, meta, bod
   lines.push(`date: ${date}`);
   if (meta.tags.length) lines.push(`tags: [${meta.tags.map(q).join(', ')}]`);
   if (meta.lang === 'en') lines.push('lang: en');
+  if (meta.book) {
+    const b = meta.book;
+    lines.push('type: reading', 'book:', `  title: ${q(b.title)}`);
+    if (b.subtitle) lines.push(`  subtitle: ${q(b.subtitle)}`);
+    if (b.author) lines.push(`  author: ${q(b.author)}`);
+    lines.push(`  pages: ${b.pages}`);
+    if (b.size) lines.push(`  size: [${b.size.join(', ')}]`);
+    if (b.chapters.length) lines.push(`  chapters: [${b.chapters.map((c) => `{ title: ${q(c.title)}, page: ${c.page} }`).join(', ')}]`);
+  }
   if (meta.draft) lines.push('draft: true');
   if (unlisted) lines.push('unlisted: true');
   lines.push(`docx: ${q(docxName)}`);
