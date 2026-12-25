@@ -15,7 +15,7 @@ const notes = await getListedNotes();
     {notes.map((note) => (note.data.book ? <Book note={note} /> : <Report note={note} mode="cover" />))}
   </div>
   <script>
-    // 책상 빈 곳을 누르면 햇빛이 듦 (첫 화면에만). 어느 빛인지는 light.ts 가 고름
+    // 머리말 왼쪽의 숫자 단추를 누르면 책상에 빛이 듦 (첫 화면에만). 단추와 빛의 목록은 light.ts
     import '../scripts/light.ts';
   </script>
 </Base>

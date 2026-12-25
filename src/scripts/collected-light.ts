@@ -14,12 +14,13 @@
 //   ② 창(왼쪽)에서 멀수록 그늘이 조금 깊음
 //   ③ 엷은 구름: 켜고 20초쯤 뒤에 한 번, 그 뒤로 가끔, 직사광만 10초쯤 살짝 잦아들었다 돌아옴
 //   ③은 켜져 있는 동안만 초당 15번쯤 다시 그림. "움직임 줄이기" 설정이면 안 함.
-// 같은 날 haze 도 고침: 6번 빛 조각의 뚜렷한 사각형 테두리를 반그림자로 풀고(h6s), 4번의 먼지 점과 우글우글한 잔 얼룩을 지우고(h4c), 그늘 깊이와 엷은 구름을 더하고,
+// 같은 날 haze(예전 4번)도 고침: 6번 빛 조각의 뚜렷한 사각형 테두리를 반그림자로 풀고(h6s), 4번의 먼지 점과 우글우글한 잔 얼룩을 지우고(h4c), 그늘 깊이와 엷은 구름을 더하고,
 //   얼룩이 있던 자리에는 화면 픽셀 크기로 그린 종이 결을 얹음(파일 없이 계산).
 // 2026-12-23 정리: 사용자가 고른 것만 남김(미리보기 번호 70·2·10·62, 그리고 sunlight.ts 의 14). 버린 빛의 배치값은 프로젝트 문서 desk-sunlight.md 의 "버린 빛 되살리기"에.
 // 캔버스는 꺼져 있는 동안 display:none 이고, 켤 때 페이지 크기에 맞춤 (방이 화면보다 넓은 세로 화면에서도 가로 스크롤을 만들지 않음).
 // ─────────────────────────────────────────────────────────────
 import { makeCloth, makeVeil, makeWind, VEIL } from './cloth';
+import { ageAt, between, DUSK, lit, makeDesk, setTail } from './dusk-desk.ts';
 // 소리는 빛들이 같이 씀. 브라우저는 누른 순간에만 소리를 켜게 해 주므로 light.ts 가 누를 때마다 wakeSound() 를 먼저 부름
 let ac = null, master = null, noiseBuf = null;
 export function wakeSound() {
@@ -38,10 +39,7 @@ export async function makeLight(kind) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 
   // 빛 하나: 그림, 그림 크기, 가운데(방 좌표 px), 가로 폭, 각도(도), 가로로 늘이기, 세기, 부드럽게(밉맵 치우침)
-  const HZ = [
-    { file: 'h4c', w0: 862, h0: 1200, x: 1180, y: 520, w: 1250, rot: -52, str: 1.15, s: 0.7, soft: 1.5 },
-    { file: 'h6s', w0: 1194, h0: 1420, x: 1420.64, y: 635.01, w: 760, rot: -60, str: 1.3, s: 0.34, soft: 0 },
-  ];
+  const ROOM = (name) => ['a', 'b'].map((e) => ({ file: name + e, w0: 1440, h0: 1200, x: 960, y: 800, w: 1920, rot: 0, str: 1, s: 1, soft: 0 }));      // 방 전체를 덮는 그림 두 장
   // A4 보고서의 종이 결. 처음 값 [0.0053, 1, 1] 은 "A4 보다는 자갈밭처럼 조금 거칠다"(사용자, 2026-12-20) → 전체를 4분의 1쯤 낮추고, 그중에서도 굵은 요철을 더 낮춤
   const PAPER_A4 = [0.0041, 0.8, 1];
   const FILM_LIVE = 0.027, FILM_STILL = 0.0205;      // 필름 그레인 세기(책상 그늘에서 밝기 255단계 중 약 2.0 / 1.5단계. 움직이는 알갱이는 눈이 평균해서 덜 보이므로 조금 더 줌)
@@ -52,6 +50,35 @@ export async function makeLight(kind) {
   const FILM = { film: [0.031, 0.6, 24], filmLive: 0.33, filmSize: [0.75, 1.7, 0.55], filmHi: 0.26 };      // 필름 질감 "옅게·잔잔하게"(pane 의 설명 참고)
   // 진짜 천(cloth.ts). wind 바람의 세기(사용자 12-23 "움직임 약간만 줄여줄래" → 0.84 에서 낮춤), slow 빠르기, shade 주름의 진하기, blur 그림자의 번짐(창 가까이, 멀리)
   const CLOTH = { len: 1.27, pitch: 0.17, depth: 0.075, wind: 0.72, slow: 0.76, sun: [0.16, 0.62], ray: [0.5, 0.45] };
+  // 어스름 (106번). 해 진 방에 남은 빛 한 자락이 책상에서 종이로 이어짐. 셈은 dusk-desk.ts, 만든 법은 tools/dusk106.
+  //     빛의 모양 d106 = 사용자가 찍은 종이 위의 빛(4번 사진, IMG_9565)을 눕히고, 종이에서 멀어질수록(오른쪽) 점점 넓게 푼 것. 단면을 길게 늘이면 나란한 줄이 생겨 작위적으로 보임(105번). 색은 사용자의 필름 사진(12-23)에서 잰 대로
+  //     dir 빛이 가는 쪽, step 종이 턱에서 빛이 어긋나는 거리(방 px), shadow 그림자의 길이, items 그늘을 지우는 물건 [고르는 말, 두께], amb 하늘빛의 세기, floor 내 앞쪽에 남는 하늘빛, sky·edge·core 하늘빛·노을의 가장자리·뭉친 곳의 색, cool 노을에 섞인 하늘빛, far 저 끝에 밴 장밋빛,
+  //     paper·wood 종이와 책상의 색, expose·contrast·chroma·halo 필름의 노출·대비·색의 진하기·번짐, veil 들뜬 검정, ink 맨 위 글자의 색 [글, 링크], lift·dip A4 종이의 아주 약한 휨, eye 눈이 어둠에 익는 정도(켠 직후 조금 더 어두웠다가 돌아옴)
+  //     gain 노을의 세기, sway·pace 흔들리는 폭(방 px)과 빠르기, flow 지나가는 농담의 세기
+  const GLOAMING = { file: 'd106', gain: 0.335, sway: 4, pace: 0.4, flow: 0.11, dir: [-0.72, 0.69], step: 6, shadow: 14, items: [['.reports .report[data-mode="cover"] .report__pages', 1], ['.reports .report[data-mode="cover"] .flag', 0.5], ['.reports .report[data-mode="cover"] .memo--peek', 0.45], ['.reports .book .book__lift', 2.2]], amb: 0.312, floor: 0.52, sky: [0.25, 0.48, 1], edge: [1, 0.44, 0.41], core: [1, 0.68, 0.58], cool: 0.026, far: 0.05, paper: [1.04, 1, 0.95], wood: [1.05, 1, 0.955], expose: 1.2, contrast: 1.33, chroma: 1.05, halo: 0.12, veil: [9, 13, 17], ink: ['#aab3c6', '#a9bbee'], lift: 0.22, dip: 0.14, eye: 0.17 };
+  // 창밖을 지나친 차의 후미등 (110번). 12-25 01:10 사용자 "차가 오른쪽 모서리 끝에서 빨간색 후미등? 그런 느낌으로 아주 약간만 티를 냈으면 좋겠어. 지금처럼 책상 중심부 까지 침범하지 않고", 01:12 "약간 어느정도 영향이 있는 것은 좋을 듯", 자리는 "오른쪽 가장자리 전체"
+  //   k 세기, edge 가장자리에 몰린 몫(나머지는 가운데까지 옅게), wide 가장자리의 폭, reach 옅은 빛이 닿는 거리(방 px), y 붉은 곳의 높이(멀어지며 위로), sound 소리(첫 차만), loud 소리의 크기, wait 켠 뒤 첫 차의 소리가 시작할 때까지, pass 소리가 시작하고 창 앞을 지나칠 때까지, away 사그라지는 빠르기, gap 다음 차까지 [가장 짧게, 평균 더하기, 가장 길게](초)
+  //   소리는 사용자가 직접 녹음한 도로(12-25 01:26 "내가 직접 녹음한 도로 소리야. 이거 기반으로 만들어줘. 매번 다른 차 소리가 나도록 하면 좋을 듯")에서 차 다섯 대를 잘라 다듬은 것. 섞인 차례로 돌아가며 냄
+  //   cars = [소리, 소리가 시작하고 창 앞을 지나칠 때까지(초. 둘이면 두 대가 잇따라), 길이, 불빛의 세기, 사그라지는 빠르기]. 불빛은 녹음에서 소리가 가장 날카롭게 솟는 순간에 맞춤
+  //   k 세기, edge 가장자리에 몰린 몫, wide 가장자리의 폭, reach 옅은 빛이 닿는 거리, y 붉은 곳의 높이(멀어지며 위로), loud 소리의 크기, first 켠 뒤 첫 차가 지나칠 때까지, away 사그라지는 빠르기, gap 앞차 소리가 끝나고 다음 차까지 [가장 짧게, 평균 더하기, 가장 길게](초)
+  const TAILLIGHT = {
+    k: 0.31, edge: 0.64, wide: 290, reach: 900, color: [1, 0.085, 0.07], y: [640, 330], loud: 0.5, first: 6.8, away: 0.62, gap: [7, 11, 40],
+    cars: [['car1', [4.95], 11.9, 1, 0.95], ['car2', [5.7], 12, 1, 0.9], ['car3', [4.9], 12, 0.8, 0.75], ['car4', [5.25], 12.9, 1.05, 1.05], ['car5', [6.5, 8.7], 13, 0.85, 1.25]],
+  };
+  // 창밖을 지나가는 차 (111번). 12-25 01:43 사용자 "차 지나갈 때 빛 지나가는 거 좀 더 자연스럽게 해야할 것 같아" (92번: 화면 전체가 한꺼번에 차올랐다가 뚝 끊김)
+  //   → 녹음에서 잰 크기(env, 0.25초마다 한 글자 0~z)대로 빛도 움직임: 다가오는 만큼 천천히 차오르고 멀어지는 만큼 사그라짐. 다가올 때 옅은 살구빛(head) → 지나치며 붉은 후미등으로 이어짐(그 사이에 어두워지는 틈이 없음)
+  //   headK·k 두 빛의 세기, pane 창빛이 드는 자리에 몰리는 정도, deep [가장 물러났을 때, 가장 깊이 들 때]의 폭(방 px)
+  const PASSBY = { ...TAILLIGHT, k: 0.46, head: [1, 0.47, 0.25], headK: 0.23, pane: 0.55, edge: 0.7, reach: 900, deep: [230, 620], env: {
+    car1: '012469dfhihghjjjjkpwyojiijihfdcbaa87654432211000', car2: '001134568abcddegiifeipuwyzyywqljjigeba9986432100', car3: '012468adfgijklnqrsvzyxwttvwwvtrssrpmigeca8643210',
+    car4: '012469bddgjlmnpomlnrxyoihhijkkihfeeffeeedddb86432100', car5: '0123579ceffeeghkmnnnopqtvwzysoopqrvvneba9aa987643210' } };
+  // 블루아워의 세 빛. FIRST 111번(해가 막 진 뒤, 분홍이 남아 있음) → THEN 124번 → LAST 120번(짙은 남색)
+  const FIRST = { ...GLOAMING, file: 'd111b', sway: 0, gain: 0.4, amb: 0.245, edge: [0.72, 0.43, 0.6], core: [1, 0.7, 0.62], near: [0.36, 0.5, 0.94], nearAt: [960, 1760], far: 0.03, contrast: 1.36, tail: PASSBY };
+  const THEN = { ...GLOAMING, file: 'd124', sway: 0, gain: 0.413, amb: 0.243, edge: [0.68, 0.46, 0.61], core: [1, 0.715, 0.62], near: [0.36, 0.488, 0.96], nearAt: [850, 1840], far: 0.03, contrast: 1.50, expose: 1.218, chroma: 1.09, fall: 0.25, paper: [0.955, 0.918, 0.872], wood: [1.097, 1.045, 0.998], veil: [8, 12, 16], lift0: 1.03, lift1: 1.15, lift2: 0.22, liftC: [0.42, 0.48, 0.74], liftAt: [640, 1100], tail: { ...PASSBY, k: 0.44, headK: 0.235, color: [1, 0.118, 0.06], head: [1, 0.535, 0.275], pane: 0.455, deep: [220, 560] } };
+  const LAST = { ...GLOAMING, sway: 0, file: 'd112b', paper: [0.82, 0.79, 0.755], wood: [1.18, 1.13, 1.08], lift0: 1.36, lift1: 0.6, lift2: 0.4, liftC: [0.44, 0.48, 0.72], gain: 0.57, amb: 0.205, fall: 0.28, sky: [0.2, 0.44, 1], core: [1, 0.735, 0.62], near: [0.37, 0.48, 0.97], nearAt: [720, 1950], far: 0.02, expose: 1.04, chroma: 1.16, halo: 0.15, film: { pivot: 0.12, curve: [1.35, 1.32, 1.27], knee: 0.35, at: [0.18, 0.44, 0.5, 0.8], low: [-0.005, -0.003], mid: [0, 0], high: [0.007, 0.012], dens: 0.3 }, veil: [7, 10, 14], heat: [0.1, 1.1], edge: [0.62, 0.5, 0.62], tail: { ...PASSBY, k: 0.42, headK: 0.24, pane: 0.36, deep: [210, 500], color: [1, 0.15, 0.05], head: [1, 0.6, 0.3] } };
+  const dusk = (o) => ({
+    layers: [o.looks[0].file, o.looks[2].file].map((file) => ({ file, w0: 960, h0: 600, x: 960, y: 600, w: 1920, rot: 0, str: 1, s: 1, soft: 0 })), deep: 0.5, shadeK: [1, 1, 1], grain: 0.2, keepHue: false, amb: [1, 1], breathe: true, dip: [0, 0, 0], airK: [0, 0],
+    paper: PAPER_A4, sheetOnly: true, side: 'top', ...FILM, look: { warm: [1, 1, 1], halo: [1, 1, 1], vig: 0, flick: 0.005 }, dim: o, open: 4200,
+  });
   const KINDS = {
     // 값 뜻: air = 방의 공기 그림(방 좌표 그대로 960×540, G = 빛 둘레의 번짐. R 은 이제 안 씀), amb = 그늘 깊이가 창 쪽(왼쪽)에서 먼 쪽으로 조금 깊어짐,
     //   breathe = 엷은 구름이 지나듯 가끔 살짝 잦아듦, dip = 그때 잦아드는 정도 [첫째 빛, 둘째 빛, 둘레의 번짐].
@@ -87,24 +114,20 @@ export async function makeLight(kind) {
       persp: { a: [[600, -100], [1060, -110], [1230, 950], [330, 905]], b: [[1165, -110], [1420, -115], [1800, 945], [1400, 950]] }, fall: [[1.15, 0.55], [0.86, 0.5]],
       look: { warm: [1, 1, 1], halo: [1.25, 0.68, 0.38], vig: 0.16, flick: 0.006, roll: 1.4, curve: [0.72, 1.1, 1.28] },
     },
-    // haze: 흐릿한 6+4 (2026-12-20 고침).
-    //   h6s = 6번 빛 조각의 칼 같은 테두리를 반그림자로 푼 것. 창에서 멀수록 더 풀리고, 빛이 나아가는 방향으로는 더 길게 풀림
-    //         (비스듬히 든 빛이 그렇듯: 옆 테두리는 빛줄기 모양이 남을 만큼만, 끝은 길게 사그라짐). 둘레 옅은 빛도 직선으로 끊기지 않게 함.
-    //         끝이 풀리며 번질 자리를 주려고 지도를 아래로 220px 늘렸고(1200→1420), 그만큼 가운데(x, y)를 옮겨서 빛의 자리는 전과 똑같음.
-    //         풀리면서 옅어 보이는 만큼 세기만 0.3 → 0.34.
-    //   h4c = 4번에서 먼지 점을 메우고, 빛이 약한 곳에 깔려 있던 우글우글한 잔 얼룩을 편 것.
-    //         (얼룩 = 사진의 잡음·종이 결이 빛을 떼어 내는 계산에서 부풀려진 것. 빛의 큰 모양은 그대로, 지도에서 3.5~12px 보다 잔 것만 폄)
-    //   그늘 깊이(amb)와 엷은 구름(breathe)은 다른 빛과 같은 방식. 구름이 지날 때 번진 빛(4번)은 조금만, 곧은 빛줄기(6번)는 더 많이 잦아듦.
-    //   paper = 종이 결(아래 PAPER_GLSL). 늘어난 사진 결 대신 화면 픽셀 크기로 새로 그린 잔 요철. A4 보고서 위에만 얹고(sheetOnly),
-    //   나머지 책상에는 필름 그레인(film)을 깖 — 사용자 생각(2026-12-20): 종이는 종이답게, 책상은 필름 사진처럼.
-    //   film = 저감도 필름의 고운 그레인(아래 PKF). 색 없이 밝기만, 픽셀 한두 개 크기, 뭉친 덩이 없음, 밝은 곳일수록 옅음.
-    //          영화 필름처럼 매 장면 새 알갱이로 바뀜(초당 24번). 처음 판(흐리게 뭉친 알갱이 + 색 알갱이, 멈춰 있음)은
-    //          "화질이 깨진 느낌"이라 버림(사용자, 2026-12-20).
-    haze: {
-      layers: HZ, deep: 0.5, shadeK: [1, 0.93, 0.8], grain: 0.2, keepHue: false, amb: [0.94, 1.08], breathe: true, dip: [0.14, 0.5, 0],
-      paper: PAPER_A4,         // 종이 결: [세기(밝기가 오르내리는 비율 ÷ 1.8), 굵은 요철의 비중, 방향 없는 잔 알갱이의 비중]
-      sheetOnly: true,         // 종이 결은 A4 보고서(.sheet) 위에만. 보고서가 움직이면(마우스를 올릴 때) 결도 종이에 붙어 같이 움직임
-      film: [FILM_LIVE, 0.5, 24],   // 필름 그레인: [세기, 보고서 위에서는 이만큼만, 초당 몇 번 새 알갱이로 바뀌는지(0 = 멈춤)]
+    // ivory (단추 4번, 2026-12-25 21:56 확정 "오케이 이걸로 가자."): 오래되고 두꺼운 유리를 지난 빛이 아이보리빛 책상에 드리운 것. 무늬는 가만히 있음.
+    //   빛의 모양 = 예전 4번(haze: 흐릿한 6+4)의 빛에, 그 빛을 찍은 사진(IMG_9565)에 원래 있던 유리의 결(접히고 모인 자국)을 되돌려 준 것. 새로 그린 무늬는 없음.
+    //              왼쪽 빛은 같은 사진의 아래쪽 결을 뒤집어 기울인 것(오른쪽 빛과 같은 쪽으로 흐르게). 그림은 방 전체(1920×1600)를 덮음.
+    //   색 = 그늘 (197,188,172) → 중간 (229,221,204) → 밝은 곳 (255,254,250). 그림에 구워 넣음. shadeK 는 1 - 그늘색/255
+    //   필름 = 박힌 알갱이(FILM), 밝은 빛이 둘레로 붉게 번짐(halate, t4ih), 반그림자에 도는 따뜻한 색(curve), 노출의 숨(flick). 밝기는 바꾸지 않음(vig 0).
+    //          사용자 20:09 "왜 어두워진거지? 고치기 전에 필름 효과만 넣어" → 21:51 "약간 과한 듯. 조금만 줄여줘." → 3할쯤 줄인 것이 지금 값
+    //   paper = 종이 결(아래 PAPER_GLSL): [세기(밝기가 오르내리는 비율 ÷ 1.8), 굵은 요철의 비중, 방향 없는 잔 알갱이의 비중]. sheetOnly = A4 보고서(.sheet) 위에만. 보고서가 움직이면 결도 같이 움직임
+    //   film = 필름 그레인(아래 PKF): [세기, 보고서 위에서는 이만큼만, 초당 몇 번 새 알갱이로 바뀌는지]. 사용자 생각(2026-12-20): 종이는 종이답게, 책상은 필름 사진처럼
+    //   만드는 법과 버린 판(청회색 haze·oldglass, 유리컵, 초록·흑백·포도주, 어두운 아이보리)의 값은 프로젝트 문서 desk-light-glass.md 에.
+    ivory: {
+      layers: ROOM('t4i'), deep: 1, shadeK: [0.2275, 0.2627, 0.3255], grain: 0.2, keepHue: false, amb: [0.94, 1.08], breathe: true, dip: [0.14, 0.5, 0],
+      paper: PAPER_A4, sheetOnly: true, ...FILM, film: [0.031, 0.55, 24],
+      air: 't4ih', airK: [0, 0.34], halate: [1, 0.46, 0.2],
+      look: { warm: [1, 1, 1], halo: [1, 1, 1], vig: 0, flick: 0.004, curve: [0.92, 1, 1.07] },
     },
     // pane (미리보기 62번, 2026-12-22): 오른쪽 위에서 비스듬히 쏟아지는 창빛 + haze(10번)의 질감. 사용자가 54번과 59번 사이에서 고름("62 정도가 적당해 보이네").
     //   p62w = 창으로 든 부드러운 빛(옅은 창살 그늘 포함), p62g = 그 위에 뭉쳐 하얗게 피어오르는 빛. 둘을 더하면 고른 그림이 됨.
@@ -148,8 +171,17 @@ export async function makeLight(kind) {
       paper: PAPER_A4, sheetOnly: true, ...FILM, filmHi: 0.1,      // 빛에서 먼 하얀 책상에는 알갱이가 거의 안 보이게
      
       look: { warm: [1, 1, 1], halo: [1.27, 1, 0.505], vig: 0, flick: 0.004 },
-      leaf: { E: 4.8, sun: [1.176, 1, 0.353], thru: [1.02, 1, 0.17], thruK: 0.022, glass: [0.155, 0.42, 0.465], glass2: [0.265, 0.42, 0.545], sway: [24, 16, 20], floor: 0.03 },
+      leaf: { E: 4.8, sun: [1.176, 1, 0.353], thru: [1.02, 1, 0.17], thruK: 0.022, glass: [0.155, 0.42, 0.465], glass2: [0.265, 0.42, 0.545], sway: [24, 16, 20], floor: 0.03,
+        // fill (2026-12-25 22:03 "초록의 창밖이 일부분에만 색을 칠하고 있어서 약간 어색해보이기도 해. 나머지 부분에도 색이 들어서면 어떨까?"): 흰 바탕으로 끊기던 오른쪽 책상까지 그늘의 색을 이음. 왼쪽 빛의 자리·크기는 그대로
+        //   **오른쪽에 모양 있는 빛을 넣지 말 것**: 옆 칸의 창("똑같은 창을 똑같이 옆에 … 약간 어색")도, 되튄 빛의 잔상("기존의 창이 오히려 창으로 안보이는 악영향", 22:29)도 버림. 창이 창으로 보이는 것은 모양 있는 빛이 그것 하나뿐이기 때문
+        //   22:41 확정 "2로 가자". 버린 것: 고른 색(k2 .5), 멀수록 밝게 트임(k2 .2, shadeK2 [.98, .62, 1.05]), 고치기 전(fill 없음)
+        //   k = 창에서 가까운 책상의 그늘 깊이(왼쪽 끝과 같은 밝기), k2 = 먼 구석, shadeK·shadeK2 = 그 자리들의 색, u = 깊어지기 시작하는 자리와 끝(x + 0.38y), x·y = 색이 이어지기 시작하는 자리와 다 이어진 자리
+        fill: { k: 0.5, k2: 0.8, x: [420, 1250], y: [900, 1300], u: [1000, 2100], shadeK: [1.09, 0.8, 0.812], shadeK2: [1.13, 0.8, 0.8] },
+      },
     },
+    // 125번 블루아워: 111 → 124 → 120번이 하나로 이어짐. 여기까지 온 길(74~124번)은 프로젝트의 desk-blue-hour.md. 12-25 16:14 사용자 "다 맘에 드는데 … 111 124 120이 그냥 연속적으로 이어지도록 하면 어떨까? 하나의 색감이 아니라, 하나에서 3개를 다 즐길수 있게하는거지.근데 자연스럽게 이어지도록 말이야."
+    //   path = [111번에 머무는 동안, 120번까지 가는 동안, 120번에 머무는 동안, 되돌아오는 동안](초). look 은 세 빛 저마다의 세기(켠 지 9초쯤, 견주어 고르신 때의 것)
+    dusk125: dusk({ ...GLOAMING, sway: 0, veil: THEN.veil, tail: PASSBY, path: [8, 72, 30, 90], looks: [[FIRST, 1.065, 0.6], [THEN, 1.03, 0], [LAST, 0.995, 0.85]].map(([k, g, low]) => ({ ...k, gain: k.gain * g, low })) }),
   };
   const K = KINDS[kind];
   // 주소에 grain=still 이 있으면 필름 그레인을 멈춘 채로 (멈춘 알갱이는 더 잘 보여서 세기를 조금 낮춤). 미리보기에서 견줘 보는 용도
@@ -249,7 +281,7 @@ uniform vec2 uL0, uL1;                    // 세기, 부드럽게
 uniform float uT, uDeep, uGrain, uSeed, uKeepHue, uCloud;
 uniform vec2 uAirK, uAmb, uGM; uniform float uHem; uniform vec3 uDip, uPaper, uFilm; uniform ivec3 uGO;
 uniform vec4 uShA[NS], uShB[NS]; uniform vec2 uShO[NS]; uniform int uShN;   // 보고서(A4) 종이들: 지금 놓인 자리·크기, 놓인 방향(역행렬), 결 그림에서의 자리. uShN < 0 이면 화면 전체가 종이
-uniform vec3 uShadeK; uniform float uFlick;${K.leaf ? ' uniform vec4 uLf, uLfP; uniform vec2 uLfN; uniform vec3 uLfA;' : ''}${K.flare ? '\nuniform sampler2D uFlare; uniform float uFl; uniform int uFlN; uniform vec4 uFlB[4], uFlC[4];' : ''}
+uniform vec3 uShadeK; uniform float uFlick;${K.dim ? ` uniform float uEye;${DUSK(K.dim, 'uT1')}` : ''}${K.leaf ? ' uniform vec4 uLf, uLfP; uniform vec2 uLfN; uniform vec3 uLfA;' : ''}${K.flare ? '\nuniform sampler2D uFlare; uniform float uFl; uniform int uFlN; uniform vec4 uFlB[4], uFlC[4];' : ''}
 out vec4 o;
 vec3 tap(sampler2D t, mat3 M, vec2 l, vec2 p, float blur){
   vec2 uv = (M * vec3(p, 1.)).xy;
@@ -311,6 +343,20 @@ void main(){
   float sun = S.r * big * (.32 + .38 * fr + .3 * nr);     // 창으로 든 햇빛 = 창 × 잎 사이
   float thru = S.r * ${K.leaf.thruK.toFixed(4)} * (1. - .6 * min(big, 1.)) * (.65 + .35 * fr);                  // 잎을 지나며 풀빛이 된 옅은 빛
   vec3 A = ${K.leaf.E.toFixed(3)} * (sun * vec3(${K.leaf.sun.map((v) => v.toFixed(3)).join(', ')}) + thru * vec3(${K.leaf.thru.map((v) => v.toFixed(3)).join(', ')})), B = ${K.leaf.E.toFixed(3)} * .8 * S.g * (.5 + .5 * fr) * mix(vec3(${K.leaf.glass.map((v) => v.toFixed(3)).join(', ')}), vec3(${K.leaf.glass2.map((v) => v.toFixed(3)).join(', ')}), smoothstep(.1, 2.3, fr));      // 유리빛: 바탕은 청록, 잎 틈으로 하늘이 비치는 데는 옅은 회청
+  ${K.leaf.fill ? `float far = smoothstep(${K.leaf.fill.x[0].toFixed(1)}, ${K.leaf.fill.x[1].toFixed(1)}, p.x), away = max(far, smoothstep(${K.leaf.fill.y[0].toFixed(1)}, ${K.leaf.fill.y[1].toFixed(1)}, p.y)); float deepr = smoothstep(${(K.leaf.fill.u ?? [1000, 2100])[0].toFixed(1)}, ${(K.leaf.fill.u ?? [1000, 2100])[1].toFixed(1)}, p.x + .38 * p.y);      // far = 빛에서 먼 오른쪽 책상(왼쪽은 0 이라 그대로), away = 아래로 내렸을 때 나오는 왼쪽 아래까지
+  ` : ''}
+  ` : K.dim ? `
+  vec3 A = vec3(0.), B = vec3(0.), dusk;
+  {
+    vec2 mq = p; mq.x += max(0., 1920. - uRes.x / uPx) * .5; vec3 bend = vec3(1.); vec2 dq = vec2(gl_FragCoord.x, uSz.y - gl_FragCoord.y) / uSz * uRes;
+    for (int i = 0; i < NS; i++) {                                                                    // A4 종이의 약한 휨: 들린 자리는 낮은 노을 쪽을 봐서 아주 조금 밝고, 처진 자리는 조금 어두움
+      if (i >= uShN) break;
+      vec2 v = dq - uShA[i].xy, l = vec2(dot(uShB[i].xy, v), dot(uShB[i].zw, v)) / uShA[i].zw;
+      if (l.x < 0. || l.y < 0. || l.x > 1. || l.y > 1.) continue;
+      bend = 1. + ${K.dim.lift.toFixed(3)} * ((1. - smoothstep(0., .42, l.x)) * (.45 + .55 * l.y) + .35 * smoothstep(.55, 1., l.y) * (1. - .4 * l.x)) * vec3(1.3, .95, .8) - ${K.dim.dip.toFixed(3)} * smoothstep(.62, 1., l.x) * (1. - .5 * l.y);
+    }
+    ${K.dim.tail ? 'tailLight(uT0, mq, uRes.x / uPx + max(0., 1920. - uRes.x / uPx) * .5); ' : ''}dusk = onPaper(uT0, mq, bend * (1. - uEye));                                                      // 종이의 색. 책상 자리는 뒤쪽 층(dusk-desk.ts)이 더 가라앉힘
+  }
   ` : 'vec3 A = tap(uT0, uM0, uL0, p, blur) * hem, B = tap(uT1, uM1, uL1, p, blur);'}
   vec3 air = texture(uAir, ${K.leaf ? 'p / rs' : 'ruv'}, blur * .7).rgb; air *= air;              // sqrt 로 담긴 값
   float occ = texture(uOcc, ruv).r;
@@ -319,8 +365,8 @@ void main(){
   vec3 k = 1. - uDip * uCloud;                                           // 엷은 구름이 지날 때 빛마다 잦아드는 정도 (그늘은 그대로)
   vec3 L = (A * k.x${K.tint ? ` * vec3(${K.tint[0].map((v) => v.toFixed(3)).join(', ')})` : ''} + B * k.y${K.tint ? ` * vec3(${K.tint[1].map((v) => v.toFixed(3)).join(', ')})` : ''}) * occ;
   ${K.look ? `L *= vec3(${K.look.warm.map((v) => v.toFixed(3))});
-  ` : ''}${K.halate ? `vec3 ha = texture(uAir, pw / vec2(${ROOM_W}., ${ROOM_H}.), blur * .7).rgb;                     // 할레이션: 하얗게 날아간 빛이 필름 뒷면에서 되튀어 둘레로 붉게 번짐. 뭉친 빛과 함께 일렁이고 구름에 같이 잦아듦
-  L += ha.g * ha.g * uAirK.y * vec3(${K.halate.map((v) => v.toFixed(3)).join(', ')}) * k.y * (1. + wa.z);
+  ` : ''}${K.halate ? `vec3 ha = texture(uAir, ${K.shimmer ? 'pw' : 'p'} / vec2(${ROOM_W}., ${ROOM_H}.), blur * .7).rgb;                     // 할레이션: 하얗게 날아간 빛이 필름 뒷면에서 되튀어 둘레로 붉게 번짐. 뭉친 빛과 함께 일렁이고 구름에 같이 잦아듦
+  L += ha.g * ha.g * uAirK.y * vec3(${K.halate.map((v) => v.toFixed(3)).join(', ')}) * k.y${K.shimmer ? ' * (1. + wa.z)' : ''};
   ` : K.leaf ? `L += air.g * uAirK.y * vec3(${K.look.halo.map((v) => v.toFixed(3))}) * k.z;                              // 빛 둘레의 번짐
   ` : `L += air.g * uAirK.y * (1. - lit) * (1. - lit) * k.z${K.look ? ` * vec3(${K.look.halo.map((v) => v.toFixed(3))})` : ''};                  // 빛 둘레의 번짐 (빛이 든 곳은 그대로)
   `}L *= Il;
@@ -331,10 +377,10 @@ void main(){
   ${K.look && K.look.curve ? `L = pow(max(L, vec3(0.)), vec3(${K.look.curve.map((v) => v.toFixed(3)).join(', ')}));                                    // 색마다 다른 필름의 반응: 빛의 가장자리(반그림자)에 따뜻한 색이 돎
   ` : ''}  float d = uDeep * Tl * mix(uAmb.x, uAmb.y, smoothstep(0., 1., ${K.side === 'top' ? 'ruv.y * .75 + ruv.x * .25' : 'ruv.x * .85 + ruv.y * .15'}));   // 창에서 멀수록 그늘이 조금 깊음
   ${K.look ? `vec2 vc = (dp / vec2(uRes.x, min(uRes.y, uPx * ${ROOM_H}.)) - vec2(.5, .47)) * vec2(1.05, .95); d *= 1. + ${K.look.vig.toFixed(3)} * smoothstep(.3, .78, length(vc));   // 오래된 렌즈처럼 가장자리가 살짝 어두움` : ''}
-  ${K.leaf ? `d *= mix(${K.leaf.floor.toFixed(3)}, 1., S.b);                                   // 그늘은 빛 둘레에만
-  ` : ''}vec3 sh = 1. - d * uShadeK;
-  vec3 c = sh + (1. - sh) * L;
-  ${K.flare ? `vec3 fsum = vec3(0.);                                                     // 렌즈에 비친 빛: 바탕보다 색마다 조금씩 더 밝게
+  ${K.leaf ? `d *= mix(${K.leaf.fill ? `mix(${K.leaf.floor.toFixed(3)}, mix(${K.leaf.fill.k.toFixed(3)}, ${(K.leaf.fill.k2 ?? K.leaf.fill.k).toFixed(3)}, deepr), away)` : K.leaf.floor.toFixed(3)}, 1., S.b);                                   // 그늘은 빛 둘레에 가장 짙고, 먼 책상에는 옅게 이어짐(fill)
+  ` : ''}vec3 sh = 1. - d * ${K.leaf && K.leaf.fill ? `mix(uShadeK, mix(vec3(${K.leaf.fill.shadeK.map((v) => v.toFixed(3)).join(', ')}), vec3(${(K.leaf.fill.shadeK2 ?? K.leaf.fill.shadeK).map((v) => v.toFixed(3)).join(', ')}), deepr), away * (1. - S.b))` : 'uShadeK'};
+  vec3 c = ${K.dim ? 'mix(vec3(1.), dusk, Tl)' : 'sh + (1. - sh) * L'};
+    ${K.flare ? `vec3 fsum = vec3(0.);                                                     // 렌즈에 비친 빛: 바탕보다 색마다 조금씩 더 밝게
   for (int i = 0; i < 4; i++) {
     if (i >= uFlN) break;
     vec2 fd = (p - uFlB[i].xy) / uFlB[i].z; float fa = uFlB[i].w, fc = cos(fa), fs = sin(fa); fd = vec2(fc * fd.x + fs * fd.y, fc * fd.y - fs * fd.x);
@@ -437,7 +483,7 @@ void main(){                                                              // R =
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const U = {};
-  for (const n of ['uRes', 'uSz', 'uPx', 'uT0', 'uT1', 'uOcc', 'uM0', 'uM1', 'uL0', 'uL1', 'uT', 'uDeep', 'uGrain', 'uSeed', 'uKeepHue', 'uShadeK', 'uAir', 'uAirK', 'uAmb', 'uCloud', 'uHem', 'uDip', 'uPaper', 'uPap', 'uFilm', 'uGO', 'uGM', 'uShA', 'uShB', 'uShO', 'uShN', 'uCloth', 'uFlick', 'uWarm', 'uBend', 'uFlare', 'uFl', 'uFlB', 'uFlC', 'uFlN', 'uVeil', 'uMove', 'uLf', 'uLfN', 'uLfP', 'uLfA']) U[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['uRes', 'uSz', 'uPx', 'uT0', 'uT1', 'uOcc', 'uM0', 'uM1', 'uL0', 'uL1', 'uT', 'uDeep', 'uGrain', 'uSeed', 'uKeepHue', 'uShadeK', 'uAir', 'uAirK', 'uAmb', 'uCloud', 'uHem', 'uDip', 'uPaper', 'uPap', 'uFilm', 'uGO', 'uGM', 'uShA', 'uShB', 'uShO', 'uShN', 'uCloth', 'uFlick', 'uWarm', 'uBend', 'uFlare', 'uFl', 'uFlB', 'uFlC', 'uFlN', 'uVeil', 'uMove', 'uLf', 'uLfN', 'uLfP', 'uLfA', 'uEye', 'uLit', 'uTail', 'uReach', 'uAge']) U[n] = gl.getUniformLocation(prog, n);
 
   // 진짜 천 (70·2번). 바람과 천을 초당 72번 계산하고, 그릴 때마다 천을 지난 빛을 새로 그림
   let veil = null, breeze = null, cloths = [];
@@ -462,6 +508,48 @@ void main(){                                                              // R =
       leaf.amp += (0.25 + 0.9 * u - leaf.amp) * h * 1.1; const f = [0.7, 0.55, 0.85, 0.62]; for (let j = 0; j < 4; j++) leaf.ph[j] = (leaf.ph[j] + h * f[j] * (0.35 + 1.3 * u)) % (2 * Math.PI);
     }
   };
+  const desk = K.dim ? makeDesk(K.dim, BASE) : null;                                // 종이 뒤에 까는 책상 면
+  let eveT = 0;                                                             // 저녁 하늘의 시계(초)
+  let heard = false;                         // heard = 소리와 함께 켰는지(차 소리도 그때만)
+  const s01 = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+  // 후미등: c = 이 차의 시계(초, 0 에서 소리가 시작), a 세기, v 빠르기(소리의 높낮이도 아주 조금 바뀜 → 같은 녹음도 매번 조금 다르게)
+  const TAIL = K.dim?.tail; let tail = null, bag = [], lastCar = '';
+  const sounds = new Map(), getSound = (n) => { if (!sounds.has(n)) sounds.set(n, fetch(`${BASE}light/${n}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null)); return sounds.get(n); };      // 못 읽으면 소리만 빠짐
+  function nextCar(first) {                             // 다섯 대가 섞인 차례로 한 번씩 다 지나간 뒤에 다시 섞음. 방금 지나간 차가 바로 또 오지 않게
+    if (!bag.length) { bag = TAIL.cars.map((c) => [Math.random(), c]).sort((a, b) => a[0] - b[0]).map((c) => c[1]); if (bag[0][0] === lastCar) bag.push(bag.shift()); }
+    const [file, pass, len, a, v] = bag.shift(), near = first ? 1 : 0.72 + 0.33 * Math.random(), rate = 0.95 + 0.1 * Math.random(); lastCar = file; getSound(file);
+    const wait = first ? TAIL.first - pass[0] / rate : Math.min(TAIL.gap[2], TAIL.gap[0] - TAIL.gap[1] * Math.log(1 - Math.random()));
+    return { file, pass: pass.map((p) => p / rate), end: len / rate + 1, a: a * near, v: v * rate, rate, loud: TAIL.loud * (0.35 + 0.65 * near), c: -wait };
+  }
+  if (TAIL) { try { lastCar = sessionStorage.getItem('light-car') || ''; } catch {} }
+  function stepTail(sec) {
+    const was = tail.c; tail.c += sec;
+    if (was < 0 && tail.c >= 0) { try { sessionStorage.setItem('light-car', tail.file); } catch {} if (heard) playCar(tail); }
+    if (tail.c > tail.end) tail = nextCar(false);
+  }
+  // 111번: 녹음의 크기 → 불빛. env 를 부드럽게 이어 읽음
+  const loudAt = (c) => { const e = TAIL.env[tail.file], f = Math.max(0, Math.min(e.length - 1.001, (c * tail.rate) / 0.25)), i = Math.floor(f), v = (j) => parseInt(e[Math.max(0, Math.min(e.length - 1, j))], 36) / 35, u = f - i, s = u * u * (3 - 2 * u); return v(i) + (v(i + 1) - v(i)) * s; };
+  const ageNow = () => ageAt(K.dim, eveT, reduce.matches);                                // 이어지는 빛이 지금 어디쯤인지
+  function passNow() {                                   // 지금 지나가는 차의 [붉은빛, 그 높이, 살구빛, 그 높이, 닿는 폭 둘]
+    if (!tail || reduce.matches) return [0, 400, 0, 400, 300, 300];
+    const E = tail.c > 0 && tail.c < tail.end - 1 ? loudAt(tail.c) ** 1.25 : 0, { k, headK, deep: [d0, d1] } = { k: between(K.dim, ageNow(), (l) => l.tail.k), headK: between(K.dim, ageNow(), (l) => l.tail.headK), deep: between(K.dim, ageNow(), (l) => l.tail.deep) }; let red = 0, amb = 0, ur = 9, ua = 9;
+    for (const p of tail.pass) {
+      const u = (tail.c - p) * tail.v, a = (1 - s01((u + 0.12) / 0.5)) * Math.exp(-((Math.min(0, u) / 3) ** 2)), r = s01((u + 0.2) / 0.6) * Math.exp(-((Math.max(0, u) / 3.4) ** 2));
+      if (a > amb) { amb = a; ua = Math.max(0, -u); } if (r > red) { red = r; ur = Math.max(0, u); }
+    }
+    const near = (u, w) => 1 / (1 + (u / w) ** 2), dr = near(ur, 1.3), da = near(ua, 1.2);      // 창에 가까울수록 빛이 방 안으로 깊이 듦
+    return [k * tail.a * E * red, 330 + 330 * dr, headK * tail.a * E * amb, 250 + 390 * da, d0 + (d1 - d0) * 0.55 * dr, d0 + (d1 - d0) * da];
+  }
+  let playing = null;
+  async function playCar(car) {
+    try {
+      let b = await getSound(car.file); if (b instanceof ArrayBuffer) { b = await ac.decodeAudioData(b.slice(0)); sounds.set(car.file, Promise.resolve(b)); }
+      if (!b || !isOpen || tail !== car) return;
+      const t = ac.currentTime, s = ac.createBufferSource(), g = ac.createGain(), pan = ac.createStereoPanner(), at = car.pass[0] - car.c; s.buffer = b; s.playbackRate.value = car.rate; g.gain.value = car.loud;
+      pan.pan.setValueAtTime(-0.05, t); pan.pan.linearRampToValueAtTime(0.2, t + Math.max(0.1, at)); pan.pan.linearRampToValueAtTime(0.45, t + Math.max(0.1, at) + 3);      // 붉은 쪽(오른쪽)으로 멀어짐
+      s.connect(g).connect(pan).connect(master); s.start(t, Math.max(0, car.c * car.rate)); playing = g; s.onended = () => { if (playing === g) playing = null; };
+    } catch {}
+  }
   // 방 좌표 → 그림 좌표(0~1): 가운데·폭·각도·가로 늘이기 (열 우선 mat3)
   const mats = K.layers.map((l) => {
     const th = (l.rot * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th);
@@ -507,7 +595,8 @@ void main(){                                                              // R =
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); texParams(true);
   }
   function load() {
-    if (!loading) loading = Promise.all([loadAir(), loadCloth(), loadFlare(), ...K.layers.map(async (l, i) => {
+    if (TAIL && !tail) tail = nextCar(true);              // 첫 차의 소리는 빛의 그림과 같이 미리 받아 둠(늦어도 빛은 기다리지 않음)
+    if (!loading) loading = Promise.all([desk?.load(), loadAir(), loadCloth(), loadFlare(), ...K.layers.map(async (l, i) => {
       const img = new Image(); img.src = `${BASE}light/${l.file}.webp`; await img.decode();
       const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); texParams(true);
@@ -566,7 +655,7 @@ void main(){                                                              // R =
   function watchSheets() { if (!sheets.length || T <= 0) return; trackUntil = performance.now() + 600; kick(); }
   if (K.sheetOnly) for (const ev of ['pointerover', 'pointerout', 'transitionrun', 'transitionend', 'transitioncancel']) document.addEventListener(ev, watchSheets, { passive: true });
   function buildOcclusion() {
-    if (!ready) return;
+    if (!ready) return; if (desk) { desk.shade(); dirty = true; kick(); return; }
     const CW = 960, CH = 540, c = document.createElement('canvas'); c.width = CW; c.height = CH;
     const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, CW, CH);
     const k = 1 / (scale * 2), boxes = [];
@@ -628,6 +717,7 @@ void main(){                                                              // R =
   function draw(grainOnly = false) {                      // grainOnly: 빛은 그대로이고 필름 알갱이만 바뀐 장면
     if (!ready) return;
     cv.style.display = T > 0 ? 'block' : 'none';
+    if (desk && !grainOnly) desk.draw(T, lit(K.dim, reduce.matches ? 0 : eveT), passNow(), ageNow());
     if (T <= 0) { dirty = false; return; }
     const fresh = softSize !== cv.width + 'x' + cv.height; sizeTargets(); const gz = dpr >= 1.75 ? 2 : 1;      // 화소가 아주 잔 화면에서는 알갱이를 두 화소 크기로
     if (paperProg) {
@@ -678,6 +768,9 @@ void main(){                                                              // R =
       gl.uniform4f(U.uLf, m * a[0] * (0.9 * s[1] + 0.5 * s[0]), m * a[0] * 1.6 * s[0], m * a[1] * (1.1 * s[3] - 0.4 * s[0]), m * a[1] * 1.7 * s[2]); gl.uniform2f(U.uLfN, m * a[2] * (1.1 * s[5] + 0.6 * s[1]), m * a[2] * 1.7 * s[4]);
       gl.uniform4fv(U.uLfP, leaf.ph); gl.uniform3f(U.uLfA, 7 * leaf.amp, 8 * leaf.amp, 8 * leaf.amp);
     }
+    if (TAIL) setTail(gl, U, passNow());
+    if (K.dim) gl.uniform1f(U.uAge, ageNow());
+    if (K.dim) { const t = Math.max(0, eveT - 1.2); gl.uniform4fv(U.uLit, lit(K.dim, reduce.matches ? 0 : eveT)); gl.uniform1f(U.uEye, reduce.matches ? 0 : K.dim.eye * (1 - Math.exp(-t / 1.1)) * Math.exp(-t / 5.5) * 1.6); gl.uniform4fv(U.uShA, shA); gl.uniform4fv(U.uShB, shB); gl.uniform1i(U.uShN, shN); }
     if (K.shimmer) { gl.uniform2fv(U.uWarm, warmNow()); gl.uniform1f(U.uBend, K.shimmer[1]); }
     if (K.flare) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, flareTex); gl.uniform1i(U.uFlare, 3); gl.uniform1f(U.uFl, flareNow()); const F = K.flare.spots; gl.uniform1i(U.uFlN, F.length); if (F.length) gl.uniform4fv(U.uFlB, F.flatMap((f) => [f[0], f[1], f[2], (f[7] * Math.PI) / 180])); if (F.length) gl.uniform4fv(U.uFlC, F.flatMap((f) => [f[3] * f[4], f[3] * f[5], f[3] * f[6], f[8]])); }
     if (K.look) gl.uniform1f(U.uFlick, reduce.matches ? 0 : K.look.flick * flick);
@@ -695,7 +788,7 @@ void main(){                                                              // R =
     dpr = Math.min(devicePixelRatio || 1, 2, 2560 / w);
     cv.style.width = w + 'px'; cv.style.height = h + 'px';
     const W = Math.round(w * dpr), H = Math.round(h * dpr);
-    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } desk?.fit(w, h, dpr, scale);
     buildOcclusion(); markSheets(); dirty = true; kick();
   }
   addEventListener('resize', fit);
@@ -735,6 +828,7 @@ void main(){                                                              // R =
     try { wakeSound(); } catch { return; }
     const t = ac.currentTime + 0.02;
     if (K.leaf) { if (opening) { air(t + 0.1, 2); rustle(t, 2.6, 1); bird(t + 0.9); bird(t + 1.9); } else rustle(t, 1.2, 0.7); return; }      // 초여름은 천 소리 대신 잎 소리와 먼 새소리
+    if (K.dim) { air(t, opening ? 3 : 1.6); return; }      // 저녁 공기만
     if (opening) { air(t + 0.25, 1.6); swish(t, 0.95, true); } else swish(t, 0.75, false);
   }
 
@@ -743,17 +837,19 @@ void main(){                                                              // R =
   async function turn(on, sound = true) {               // 빛을 들이거나 거둠. 넘어가는 도중에 불러도 지금 밝기에서 이어 감
     if (on === isOpen) return;
     isOpen = on;
-    if (sound) playSound(on);
+    heard = sound; if (sound) playSound(on);
+    if (!on && playing) { try { playing.gain.setTargetAtTime(0, ac.currentTime, 0.35); } catch {} playing = null; }      // 불을 끄면 지나가던 차 소리도 잦아듦
+    desk?.head(on);
     if (on) fit();
     await load();
     if (isOpen !== on) return;
     const now = performance.now();
-    if (on && T === 0) openedAt = now;
-    anims = [{ from: T, to: on ? 1 : 0, t0: now + (on ? 60 : 0), dur: reduce.matches ? 1 : on ? 2600 : 2800 }];
+    if (on && T === 0) { openedAt = now; if (K.dim) eveT = 0; if (TAIL) { if (!tail || tail.c > 0) tail = nextCar(true); tail.c = Math.min(-0.2, tail.pass[0] - TAIL.first); } }
+    anims = [{ from: T, to: on ? 1 : 0, t0: now + (on ? 60 : 0), dur: reduce.matches ? 1 : on ? K.open || 2600 : 2800 }];
     kick();
   }
-  function rest() {                                     // 다 거둬진 빛은 화면 크기의 그림들을 내려놓음(빛 다섯이 메모리를 다 쥐고 있지 않게). 다시 켜면 새로 만듦
-    if (softSize === '') return; softSize = paperKey = bakeKey = ''; cv.width = cv.height = 1;
+  function rest() {                                     // 다 거둬진 빛은 화면 크기의 그림들을 내려놓음(빛 여섯이 메모리를 다 쥐고 있지 않게). 다시 켜면 새로 만듦
+    if (softSize === '') return; softSize = paperKey = bakeKey = ''; cv.width = cv.height = 1; desk?.rest();
     for (const [unit, t] of [[6, paperTex], [10, softTex], [11, bakeTex]]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
   }
   let nap = 0;
@@ -773,13 +869,15 @@ void main(){                                                              // R =
     if (T > 0 && sheets.length && (alive || tracking || anims.length) && trackSheets()) dirty = true;
     // 필름 그레인은 빛이 보이는 동안 초당 K.film[2]번 새 알갱이로 (움직임 줄이기 설정이면 멈춘 채로)
     // 커튼도 같은 박자(초당 24장면)로 움직임 — 그레인을 멈춰 두어도 커튼은 움직임
-    let regrain = false; const live = filmOn() ? K.film[2] : 0, fps = K.sway || K.shimmer || K.leaf ? 24 : live;
+    let regrain = false; const live = filmOn() ? K.film[2] : 0, fps = K.sway || K.shimmer || K.leaf || K.dim ? 24 : live;
     if (fps > 0 && T > 0 && !reduce.matches && !frozen && now - grainAt >= 1000 / fps - 1) {
-      const prev = grainAt; grainAt = now - grainAt > 2000 / fps ? now : grainAt + 1000 / fps; if (K.sway || K.shimmer || K.leaf) dirty = true; else regrain = !dirty;
+      const prev = grainAt; grainAt = now - grainAt > 2000 / fps ? now : grainAt + 1000 / fps; if (K.sway || K.shimmer || K.leaf || K.dim) dirty = true; else regrain = !dirty;
       if (live > 0) newGrain();
       if (K.sway) stepCloth((grainAt - prev) / 1000);
       if (K.shimmer) warmT += Math.min(0.25, (grainAt - prev) / 1000);
       if (leaf) stepLeaf((grainAt - prev) / 1000);
+      if (K.dim) eveT += Math.min(0.25, (grainAt - prev) / 1000);
+      if (TAIL && T > 0) stepTail(Math.min(0.25, (grainAt - prev) / 1000));
       if (K.look) breath();
     }
     if (dirty) draw(); else if (regrain) draw(true);
@@ -788,7 +886,7 @@ void main(){                                                              // R =
     else { running = false; if (!isOpen && T <= 0) rest(); }
   }
   // 중간 장면을 멈춰 확인하는 손잡이 (light.ts 가 미리보기에서만 window.__light 로 내놓음)
-  const test = { set(t, c = 0) { frozen = true; anims = []; isOpen = t > 0; T = t; cloud = c; fit(); load().then(() => { dirty = true; draw(); }); }, paper(...v) { K.paper = v; dirty = true; draw(); }, flare(v) { K.flare.spots = v; dirty = true; draw(); }, warm(...v) { K.shimmer = v; dirty = true; draw(); }, film(...v) { K.film = v; dirty = true; draw(); }, grain(x = 0, y = 0, a = 0) { gOff = [x, y]; gMix = [Math.cos(a), Math.sin(a)]; dirty = true; draw(); }, wind(sec) { if (K.shimmer) warmT += sec; if (leaf) for (let i = 0; i < Math.round(sec * 24); i++) { stepLeaf(1 / 24); breath(); } if (K.sway) for (let i = 0; i < Math.round(sec * 24); i++) { stepCloth(1 / 24); breath(); } dirty = true; draw(); return breeze ? [breeze.W.u] : []; } };
+  const test = { age: () => (K.dim ? ageNow() : null), tail(c, n = 0) { const [file, pass, len, a, v] = TAIL.cars[n]; tail = { file, pass, end: len + 1, a, v, rate: 1, loud: TAIL.loud, c }; dirty = true; draw(); return passNow(); }, eve(t, x, y, a) { eveT = t; if (x != null) { gOff = [x, y]; gMix = [Math.cos(a), Math.sin(a)]; } dirty = true; draw(); }, set(t, c = 0) { frozen = true; anims = []; isOpen = t > 0; T = t; desk?.head(t > 0); cloud = c; fit(); load().then(() => { dirty = true; draw(); }); }, paper(...v) { K.paper = v; dirty = true; draw(); }, flare(v) { K.flare.spots = v; dirty = true; draw(); }, warm(...v) { K.shimmer = v; dirty = true; draw(); }, film(...v) { K.film = v; dirty = true; draw(); }, grain(x = 0, y = 0, a = 0) { gOff = [x, y]; gMix = [Math.cos(a), Math.sin(a)]; dirty = true; draw(); }, wind(sec) { if (K.shimmer) warmT += sec; if (leaf) for (let i = 0; i < Math.round(sec * 24); i++) { stepLeaf(1 / 24); breath(); } if (K.sway) for (let i = 0; i < Math.round(sec * 24); i++) { stepCloth(1 / 24); breath(); } dirty = true; draw(); return breeze ? [breeze.W.u] : []; } };
 
   document.fonts?.ready.then(() => { buildOcclusion(); fit(); });   // 글꼴이 들어오며 자리가 조금 바뀔 수 있음
   return { kind, load, show: (sound) => turn(true, sound), hide: (sound) => turn(false, sound), test, get T() { return T; }, get size() { return cv.width; } };
